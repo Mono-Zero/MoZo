@@ -1,0 +1,9 @@
+# too big for GitHub, and rebuilt by the scripts
+mozo.pt
+/*.bin
+pretrain.txt
+pretrain_val.txt
+train.txt
+val.txt
+mozo-env/
+__pycache__/
