@@ -170,7 +170,7 @@ const style = a => on && mem.lower > .8 ? a.toLowerCase() : a;
 // the question never leave the page, and the page text is shown but never saved or learned from.
 const URLRE = /(?:https?:\/\/|www\.)[^\s<>"']+|\b(?:[a-z0-9-]+\.)+(?:com|org|net|io|dev|edu|gov|wiki|app|co|me|info|xyz|uk|ca|de|fr|ai)\b(?:\/[^\s<>"']*)?/i;
 const ASKRE = /\b(search|look ?up|find|check|read|fetch|open|visit|summari[sz]e|what(?:'| i)?s on|what does|tell me about|go to)\b/i;
-const NOISE = new Set("a an the of to in on for and or is are was were be it its this that with about what whats who how why when where please me my you your can could would tell show page site link up search look lookup find check read fetch open visit summarize summarise go says say".split(" "));
+const NOISE = new Set("a an the of to in on for and or is are was were be it its this that with about what whats who how why when where please me my you your can could would tell show page site link up search look lookup find check read fetch open visit summarize summarise go says say long much many often does did do get got really most more".split(" "));
 const WEBOFF = "Web lookup is off. Flip the switch at the top and I'll read that page. The ? says what gets sent.";
 const WEBFAIL = {
   robots: "That site asks bots like me to stay out, so I stayed out.",
@@ -184,16 +184,20 @@ const WEBFAIL = {
 };
 const LEAD = ["Here's what the page says.", "Found this on that page.", "This is the closest it gets.", "The page says this."];
 
-// Sentences from the page, best word overlap first. With no match, the start of the page is shown instead.
+// Sentences from the page that best match the question. A word that shows up in many sentences ("cats" on a
+// page about cats) counts for little, and a rare one ("sleeping") counts for more. Question words like
+// "how long" are ignored. With no match at all, the start of the page is shown instead.
 function excerpt(text, ask) {
   const q = words(ask).filter(w => w.length > 2 && !NOISE.has(w)).map(w => w.length > 4 ? w.replace(/(ing|es|s|ed)$/, "") : w);
   const rx = q.map(w => new RegExp("\\b" + w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   const sent = text.split("\n").flatMap(l => l.match(/[^.!?]+[.!?]+(?:\s|$)|[^.!?]+$/g) || []).map(s => s.trim())
     .filter(s => s.length >= 40 && s.length <= 400 && s.split(" ").length >= 6);
-  const scored = sent.map((s, i) => ({ s, i, n: rx.filter(r => r.test(s.toLowerCase())).length })).filter(x => x.n > 0)
+  const low = sent.map(s => s.toLowerCase());
+  const wt = rx.map(r => { const df = low.filter(s => r.test(s)).length; return df ? Math.log(1 + sent.length / df) : 0 });
+  const scored = sent.map((s, i) => ({ s, i, n: rx.reduce((t, r, k) => t + (r.test(low[i]) ? wt[k] : 0), 0) })).filter(x => x.n > 0)
     .sort((a, b) => b.n - a.n || a.i - b.i);
-  const top = scored.length ? scored[0].n : 0;            // only sentences as good as the best one, so a stray shared word doesn't add noise
-  scored.splice(0, scored.length, ...scored.filter(x => x.n === top).slice(0, 2).sort((a, b) => a.i - b.i));
+  const top = scored.length ? scored[0].n : 0;           // keep the best sentence, and a second only if it is nearly as good
+  scored.splice(0, scored.length, ...scored.filter(x => x.n >= top * .8).slice(0, 2).sort((a, b) => a.i - b.i));
   const hit = scored.length > 0, parts = hit ? scored.map(x => x.s) : sent.slice(0, 2);
   let out = parts.join(" ");
   if (out.length > 500) out = out.slice(0, 500).replace(/\s\S*$/, "") + "...";
