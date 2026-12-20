@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101a1c">
+<title>MoZoBot</title>
+<link rel="stylesheet" href="https://mzfonts.pages.dev/roboto/index.css">
+<style>
+:root{--bg:#101a1c;--panel:#162427;--line:#243639;--text:#e4ede8;--dim:#8da39b;--acc:#e9a23b}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--text);font:16px/1.55 Roboto,system-ui,sans-serif;max-width:640px;margin:auto;padding:28px 16px 48px}
+h1{font-size:22px;font-weight:500;margin-bottom:6px}
+h2{font-size:15px;font-weight:500;color:var(--acc);margin:26px 0 6px}
+p,li{color:var(--dim)}
+p+p{margin-top:8px}
+ul{padding-left:20px}
+li{margin-top:4px}
+code{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:1px 6px;font-size:14px;color:var(--text);overflow-wrap:anywhere}
+pre{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;overflow-x:auto;color:var(--text);font-size:14px}
+a{color:var(--acc)}
+</style>
+</head>
+<body>
+<h1>MoZoBot</h1>
+<p>MoZoBot reads one web page as text when a person asks the MoZo chat to look something up. It is not a crawler and it does not build an index.</p>
+
+<h2>What it does</h2>
+<ul>
+  <li>It runs only when someone types a link into the MoZo chat with web lookup switched on.</li>
+  <li>It fetches that one page and nothing else. It does not follow links.</li>
+  <li>It reads text only, then the visitor's browser picks the sentences that match their question.</li>
+  <li>It checks <code>robots.txt</code> first and stays out if you ask it to.</li>
+  <li>It does not log in, solve CAPTCHAs or work around blocks. If a page turns it away, the chat says so and stops.</li>
+  <li>It stores nothing, and the page text is never used to train a model.</li>
+</ul>
+
+<h2>How to block it</h2>
+<p>Add this to your <code>robots.txt</code>:</p>
+<pre>User-agent: MoZoBot
+Disallow: /</pre>
+<p>If there is no group for MoZoBot, it follows the rules under <code>User-agent: *</code>. Change <code>/</code> to a folder to block only part of a site.</p>
+
+<h2>How to spot it</h2>
+<p>Requests send this user agent:</p>
+<pre>MoZoBot/1.0 (+this page)</pre>
+<p>Each request comes from one person asking about one page, so traffic is rare and small. Pages are limited to about 1 MB and requests are rate limited.</p>
+
+<h2>Contact</h2>
+<p>Questions or problems: open an issue at <a href="https://github.com/Mono-Zero">github.com/Mono-Zero</a>.</p>
+</body>
+</html>
