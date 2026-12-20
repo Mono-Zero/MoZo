@@ -12,6 +12,10 @@ MoZo has no coding ability and no world knowledge. It talks, in a dry, tired voi
 - **Router.** A typo-tolerant phrase matcher answers common lines instantly. The model answers when nothing matches well. Repeat detection is plain code, because a model this small cannot count repeats.
 - **Learn from chats.** Off by default. When on, thumbs up and down teach it replies, stored in your browser only and never sent anywhere.
 
+## Web lookup (optional, off by default)
+
+With the switch on, a message that has a link and a word like "look up" or "read" makes the page read that one page as text. Only the link is sent, to `web/api/fetch.js`, a small Vercel function that identifies itself as MoZoBot. It checks `robots.txt`, fetches the single page, strips it to text and sends it back. The browser then picks the sentences that match the question. Nothing is stored, nothing is learned from the page, and the function never follows links, logs in or gets past a block. It refuses private and internal addresses. `web/bot.html` is the page site owners can read about the bot.
+
 ## Run it
 
 The page loads model files over HTTP, so it has to be served, not opened as a file:
@@ -19,7 +23,7 @@ The page loads model files over HTTP, so it has to be served, not opened as a fi
     cd web
     python3 -m http.server 8000
 
-Then open http://localhost:8000. The first load downloads about 28 MB.
+Then open http://localhost:8000. The first load downloads about 28 MB. A plain file server can't run the fetch function, so web lookup only works when deployed, or locally with `npx vercel dev`.
 
 ## Rebuild it
 
@@ -50,7 +54,9 @@ Needs Python 3, PyTorch and a GPU for the training steps.
 | `build_page.py` | Builds `web/index.html` from the template, runtime and intents |
 | `page.template.html` | The chat page |
 | `mozo-runtime.js` | Tokenizer and model forward pass in plain JavaScript |
-| `web/` | What gets deployed. Static files only |
+| `web/` | What gets deployed: the page, the model and the fetch function |
+| `web/api/fetch.js` | MoZoBot, the one-page text fetcher for web lookup |
+| `web/bot.html` | Public page describing MoZoBot and how to block it |
 
 ## Data
 
