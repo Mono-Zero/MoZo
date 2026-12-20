@@ -81,7 +81,7 @@ form button{background:var(--acc);color:var(--ink);border-radius:10px;padding:0 
 
 const RE = /'s|'t|'re|'ve|'m|'ll|'d| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+/gu;   // same split as GPT-2 / train.py
 
-// ---- tokenizer ------------------------------------------------------------------------------------
+// ---- tokenizer -----------------------------------------------------------------------------------
 // Byte-level BPE shows every byte as a printable character. These tables translate both ways.
 const B2U = [], U2B = new Map();
 {
