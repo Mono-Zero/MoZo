@@ -164,17 +164,36 @@ const decode = s => s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e) => {
   if (e[0] === "#") { const n = e[1].toLowerCase() === "x" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10); return n > 0 && n < 0x110000 ? String.fromCodePoint(n) : " " }
   return NAMED[e.toLowerCase()] ?? m;
 });
-const tidy = s => s.split("\n").map(l => l.replace(/\s+/g, " ").trim()).filter(Boolean).join("\n");
+const tidy = s => s.replace(/\[(?:\d{1,3}|edit|citation needed|note \d+)\]/gi, "").split("\n")
+  .map(l => l.replace(/\s+/g, " ").trim().replace(/:$/, "").trim()).filter(Boolean).join("\n");
+
+// Finds the ">" that really ends a tag. A ">" inside a quoted attribute value doesn't count: Wikipedia, for
+// one, stores whole templates in attributes, and ending the tag early dumps that junk into the page text.
+// A quote only opens a value right after "=", and one that never closes falls back to the first ">".
+const SPECIAL = /["'>]/g;
+function tagEnd(html, lt, gone) {
+  let p = lt + 1;
+  for (;;) {
+    SPECIAL.lastIndex = p;
+    const m = SPECIAL.exec(html);
+    if (!m) return -1;
+    if (m[0] === ">") return m.index;
+    if (html[m.index - 1] !== "=" || gone[m[0]]) { p = m.index + 1; continue }
+    const close = html.indexOf(m[0], m.index + 1);
+    if (close < 0) { gone[m[0]] = true; return html.indexOf(">", lt) }       // remembered, so this never rescans the page
+    p = close + 1;
+  }
+}
 
 function toText(html) {
   let i = 0, skip = null, depth = 0, title = "", inTitle = false, buf = "";
-  const n = html.length;
+  const n = html.length, gone = {};
   while (i < n) {
     const lt = html.indexOf("<", i), end = lt < 0 ? n : lt;
     if (end > i) { const t = html.slice(i, end); if (inTitle) title += t; else if (!skip) buf += t }     // the title lives inside <head>, which is otherwise skipped
     if (lt < 0) break;
     if (html.startsWith("<!--", lt)) { const e = html.indexOf("-->", lt + 4); i = e < 0 ? n : e + 3; continue }
-    const gt = html.indexOf(">", lt);
+    const gt = tagEnd(html, lt, gone);
     if (gt < 0) break;
     const m = /^<(\/?)([a-zA-Z][a-zA-Z0-9]*)/.exec(html.slice(lt, lt + 24));
     i = gt + 1;
@@ -188,6 +207,8 @@ function toText(html) {
     }
     if (!closing && SKIP.has(name) && html[gt - 1] !== "/") { skip = name; depth = 1; continue }
     if (BLOCK.has(name)) buf += "\n";
+    else if (closing && name === "th") buf += ": ";          // keeps an infobox label with its value ("Developer: ...")
+    else if (closing && name === "td") buf += " ";
   }
   return { title: tidy(decode(title)).replace(/\n/g, " "), text: tidy(decode(buf)) };
 }
