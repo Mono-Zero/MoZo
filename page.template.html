@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101a1c">
+<meta name="description" content="MoZo, a tiny chat bot that runs entirely in your browser. Nothing is sent anywhere.">
+<title>MoZo</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23101a1c'/%3E%3Ctext x='16' y='23' font-size='20' font-weight='700' text-anchor='middle' fill='%23e9a23b' font-family='sans-serif'%3EM%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="https://mzfonts.pages.dev/roboto/index.css">
+<style>
+:root{--bg:#101a1c;--panel:#162427;--line:#243639;--text:#e4ede8;--dim:#8da39b;--acc:#e9a23b;--ink:#1a1205}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--text);font:16px/1.45 Roboto,system-ui,sans-serif;height:100dvh;
+  display:flex;flex-direction:column;max-width:640px;margin:auto}
+button,input{font:inherit;color:inherit}
+button{background:none;border:0;cursor:pointer}
+header{display:flex;align-items:center;gap:12px;padding:14px 16px;border-bottom:1px solid var(--line);position:relative}
+h1{font-size:18px;font-weight:500;flex:1}
+#ld{font-size:12px;font-weight:400;color:var(--dim)}
+.sw{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--dim);cursor:pointer}
+.sw input{appearance:none;width:34px;height:20px;border-radius:10px;background:var(--line);position:relative;cursor:pointer;transition:background .2s}
+.sw input::after{content:"";position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:var(--text);transition:transform .2s}
+.sw input:checked{background:var(--acc)}
+.sw input:checked::after{transform:translateX(14px);background:var(--ink)}
+#q{width:22px;height:22px;border:1px solid var(--dim);border-radius:50%;color:var(--dim);font-size:13px}
+#help{position:absolute;top:100%;left:12px;right:12px;z-index:2;background:var(--panel);border:1px solid var(--line);
+  border-radius:10px;padding:14px;font-size:14px;color:var(--dim)}
+#help p{margin-bottom:8px}
+#help b{color:var(--text);font-weight:500}
+#clear{color:var(--acc);font-size:14px}
+#log{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:10px}
+.m{max-width:82%;padding:9px 13px;border-radius:14px;background:var(--panel);align-self:flex-start;overflow-wrap:anywhere}
+.m.u{align-self:flex-end;background:var(--acc);color:var(--ink)}
+.m.w{color:var(--dim);animation:pulse 1s infinite}
+@keyframes pulse{50%{opacity:.4}}
+@media (prefers-reduced-motion:reduce){.m.w{animation:none}}
+.act{display:flex;gap:10px;margin-top:4px}
+.act button{color:var(--dim);display:flex}
+.act button:hover{color:var(--text)}
+.act .sel{color:var(--acc)}
+.dn svg{transform:rotate(180deg)}
+body:not(.on) .act{display:none}
+form{display:flex;gap:8px}
+#f{padding:12px 16px;border-top:1px solid var(--line)}
+.t{margin-top:8px}
+input[type=text]{flex:1;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 13px;outline:0}
+input[type=text]:focus{border-color:var(--acc)}
+form button{background:var(--acc);color:var(--ink);border-radius:10px;padding:0 16px;font-weight:500}
+</style>
+</head>
+<body>
+<header>
+  <h1><span id="name"></span> <small id="ld"></small></h1>
+  <label class="sw"><input type="checkbox" id="on">Learn from chats</label>
+  <button id="q" aria-label="What does this do">?</button>
+  <div id="help" hidden>
+    <p><b>Learn from chats</b></p>
+    <p><b>Off (default):</b> it talks the way it was built and remembers nothing.</p>
+    <p><b>On:</b> it saves replies you thumbs up, fixes you give it after a thumbs down, and picks up how you talk, like lowercase typing and your usual greeting. All of it stays on this device. Nothing is ever sent anywhere.</p>
+    <button id="clear">Clear what it learned</button>
+  </div>
+</header>
+<div id="log" role="log" aria-live="polite"></div>
+<form id="f"><input type="text" id="i" placeholder="Say something" aria-label="Message" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="send" maxlength="300"><button>Send</button></form>
+<noscript><p style="padding:16px">MoZo needs JavaScript to run. It all happens in your browser.</p></noscript>
+
+<script type="text/plain" id="wk">/*WORKER*/</script>
+<script>
+const NAME = "MoZo", $ = s => document.querySelector(s);
+$("#name").textContent = NAME;
+
+// Built by build_page.py from the same intents the model trains on (phrasings, replies, repeat lines).
+const B = /*BRAIN*/null;
+
+// Everything lives in this browser. localStorage holds the learned memory.
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch { return d } };
+let on = load("mono.on", false);
+let mem = { pairs: [], bad: [], lower: 0, greet: {}, ...load("mono.mem", {}) };
+const save = () => {
+  mem.pairs = mem.pairs.slice(-300); mem.bad = mem.bad.slice(-200);   // keep storage small
+  try { localStorage.setItem("mono.mem", JSON.stringify(mem)); localStorage.setItem("mono.on", on) } catch {}
+};
+const pick = a => a[Math.random() * a.length | 0];
+
+// ---- reading messy typing --------------------------------------------------------------------
+// Text becomes lowercase words without apostrophes. Shorthand is expanded, and stretched letters
+// ("heyyyy") are trimmed, so a phrasing and a sloppy version of it end up as the same words.
+const SLANG = { chez: "cheese", chese: "cheese", u: "you", ur: "your", r: "are", ya: "you", wat: "what", wut: "what", pls: "please", plz: "please",
+  thx: "thanks", ty: "thanks", bc: "because", cuz: "because", k: "ok", kk: "ok", da: "the", goin: "going", ure: "your", yu: "you" };
+const fix = w => SLANG[w] ?? w.replace(/(.)\1{2,}/g, "$1$1");
+const words = t => (t.toLowerCase().replace(/['’`]/g, "").match(/[a-z0-9]+/g) || []).map(fix);
+const sq = w => w.replace(/(.)\1+/g, "$1");   // "helo" and "hello" squash to the same thing
+
+const jac = (a, b) => { let n = 0; for (const x of a) if (b.has(x)) n++; return n / (a.size + b.size - n || 1) };
+const tri = s => { s = " " + s + " "; const g = new Set(); for (let i = 0; i < s.length - 2; i++) g.add(s.slice(i, i + 3)); return g };
+const dice = (a, b) => { let n = 0; for (const x of a) if (b.has(x)) n++; return 2 * n / (a.size + b.size || 1) };
+
+// Edit distance where swapping two neighbouring letters costs one (the most common typo).
+function dist(a, b, max) {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+  }
+  return d[a.length][b.length];
+}
+
+// Every known phrasing, ready to compare. V counts each word so typos can be fixed toward common ones.
+const V = new Map(), SQ = new Map(), P = [];
+for (const [ii, it] of B.i.entries()) for (const [ph, d] of it.u) {
+  const t = words(ph);
+  for (const w of t) V.set(w, (V.get(w) || 0) + 1);
+  P.push({ i: ii, d, t, set: new Set(t), s: t.join(" "), g: tri(t.join(" ")) });
+}
+for (const [w, c] of V) { const s = sq(w); if (!SQ.has(s) || V.get(SQ.get(s)) < c) SQ.set(s, w) }
+
+// Fix one unknown word: a stretched or missing letter, then a near spelling, then two words glued together.
+function mend(w) {
+  if (V.has(w) || !/^[a-z]+$/.test(w)) return [w];
+  if (SQ.has(sq(w))) return [SQ.get(sq(w))];
+  const max = w.length < 4 ? 0 : w.length < 7 ? 1 : 2;
+  let best = null, bd = max + 1;
+  if (max) for (const [v, c] of V) {
+    const d = dist(w, v, max);
+    if (d < bd || (d === bd && best && c > V.get(best))) { bd = d; best = v }
+  }
+  if (best) return [best];
+  for (let i = 2; i <= w.length - 2; i++) if (V.has(w.slice(0, i)) && V.has(w.slice(i))) return [w.slice(0, i), w.slice(i)].map(fix);   // "whatsup"
+  return [w];
+}
+
+// Best known phrasing for these words. Score blends letter-chunk overlap (survives typos) with word overlap.
+function match(t) {
+  const s = t.join(" "), g = tri(s), set = new Set(t);
+  let best = null, bs = 0;
+  for (const p of P) {
+    const sc = p.s === s ? 1 : .55 * dice(g, p.g) + .45 * jac(set, p.set);
+    if (sc > bs) { bs = sc; best = p }
+  }
+  return best && { p: best, score: bs };
+}
+
+// ---- learning (weak and strong signals, both fade) --------------------------------------------
+const noteStyle = t => {
+  mem.lower = mem.lower * .8 + (t === t.toLowerCase() ? .2 : 0);
+  for (const k in mem.greet) if ((mem.greet[k] *= .97) < .3) delete mem.greet[k];
+};
+const greetWord = () => {
+  const top = Object.entries(mem.greet).sort((a, b) => b[1] - a[1])[0];
+  return on && top && top[1] >= 2 ? top[0] : null;
+};
+// Replies copy the user's casing once they have typed lowercase for a while.
+const style = a => on && mem.lower > .8 ? a.toLowerCase() : a;
+
+// ---- replying ----------------------------------------------------------------------------------
+const FALLBACK = {
+  on: ["No idea yet. Thumbs down this and tell me what to say.", "That one's new to me. Thumbs down and teach me a reply.", "Not sure what to do with that. Thumbs down and tell me what to say."],
+  off: ["No idea on that one.", "Not sure what to say to that.", "That's beyond me right now.", "Hm. No answer for that yet.", "Say that another way? I'm small."],
+};
+// Names and pet names people tack on ("what up lil bro") don't change what they mean, so matching skips them.
+const ADDR = new Set(["bro", "dude", "man", "buddy", "mozo", "lil", "little", "bruh", "pal", "mate", "homie", "fam"]);
+const HIGH = .7, LOW = .58;        // a phrase match this good is trusted, below LOW it is ignored, and the model only answers when nothing matches
+const hist = [], recent = [], talk = [];
+// Pick a reply that wasn't used lately. If every one was, at least don't say the last one twice.
+const fresh = pool => {
+  let f = pool.filter(x => !recent.includes(x));
+  if (!f.length) f = pool.filter(x => x !== recent[recent.length - 1]);
+  return pick(f.length ? f : pool);
+};
+
+// The trained model (see startModel below) sets window.MozoModel. It is asked when no phrasing is a confident
+// match. Its answer is dropped if it looks broken, and then the usual fallbacks take over.
+async function viaModel() {
+  try {
+    const a = window.MozoModel ? await window.MozoModel.reply(talk.slice(-60)) : null;
+    return a && a.length > 1 && a.length < 240 && !/User:|MoZo:/.test(a) ? a : null;
+  } catch { return null }
+}
+
+function fill(a, d) {
+  const pr = d.pa ? [d.pa, d.pb] : pick(B.pairs);
+  return a.replace(/\{(\w+)\}/g, (_, k) => k === "pa" ? pr[0] : k === "pb" ? pr[1] : d[k] ?? (B.slots[k] ? pick(B.slots[k]) : k));
+}
+
+const BLANK = ["Nothing came through. Try typing something?", "That one was empty. Not even a typo.", "Blank message. Bold. Go on."];
+async function reply(text) {
+  text = text.replace(/[\u200B-\u200F\u2060\u3164\u115F\u1160\uFEFF\u00A0]/g, " ");     // invisible filler characters
+  if (!/[\p{L}\p{N}]/u.test(text)) return { a: fresh(BLANK), q: [], f: 1 };
+  const t = words(text.slice(0, 200)).flatMap(mend), key = t.join(" "), set = new Set(t);
+  const cur = { key, set, s: 0 };
+
+  // Saying the same thing again (typos and all) gets a different kind of answer each time.
+  // "Same" means identical words, mostly the same words, or the same letters give or take a typo.
+  const same = h => h.key && (h.key === key || jac(h.set, set) >= .85 || dist(h.key, key, 2) <= Math.min(2, key.length >> 3 || 1));
+  let run = 0;                                   // how many messages in a row already said this
+  while (run < hist.length && same(hist[hist.length - 1 - run])) run++;
+  const old = run ? hist[hist.length - 1] : t.length >= 4 ? hist.slice(-6).reverse().find(same) : null;   // short ones only count back to back
+  if (old) {
+    cur.s = old.s; hist.push(cur);
+    return { a: fresh(old.s ? B.srep : B.rep[Math.min(Math.max(run, 1) - 1, 2)]), q: t, f: 1 };
+  }
+
+  if (on) {      // what the user taught it comes first
+    const hit = mem.pairs.filter(p => p.s > 0)
+      .map(p => [jac(new Set(t), new Set(p.t)) * (1 + Math.min(p.s, 5) / 10), p]).sort((a, b) => b[0] - a[0])[0];
+    if (hit && hit[0] >= .6) { hist.push(cur); return { a: hit[1].a, q: t, p: hit[1] } }
+  }
+
+  const ask = /^(are|is|r|u|you|ur|your)$/.test(t[0] || "");     // "are you mozo" is a question about the name, not an address
+  const core = t.filter(w => !ADDR.has(w) || (ask && w === "mozo")), m = t.length ? match(core.length ? core : t) : null;
+  if (!m || m.score < LOW) {
+    const a = await viaModel();
+    if (a) { hist.push(cur); return { a, q: t } }
+  }
+  if (m && m.score >= LOW) {
+    const it = B.i[m.p.i]; cur.s = it.s; hist.push(cur);
+    let a = "", raw = "";
+    for (let n = 0; n < 6; n++) {          // skip replies this user already thumbed down for the same message
+      raw = fresh(it.b); a = fill(raw, m.p.d || {});
+      if (!(on && mem.bad.includes(key + "|" + a))) break;
+    }
+    const g = greetWord();
+    if (it.n === "greet") {
+      if (on && t[0]) mem.greet[t[0]] = (mem.greet[t[0]] || 0) + 1;
+      if (g) a = a.replace(/^(Oh\. )?(Hi|Hey|Hello)\b/, g[0].toUpperCase() + g.slice(1));
+    }
+    if (it.h && !a.endsWith("?") && Math.random() < .25) a += " " + pick(B.hooks);
+    return { a: style(a[0].toUpperCase() + a.slice(1)), b: raw, q: t };
+  }
+  hist.push(cur);
+  return { a: fresh(FALLBACK[on ? "on" : "off"]), q: t, f: 1 };
+}
+
+// ---- the page ----------------------------------------------------------------------------------
+const el = (tag, cls) => Object.assign(document.createElement(tag), { className: cls });
+const THUMB = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M7 11v9H4v-9zM7 11l4-8c1.5 0 2.5 1 2.5 2.5V9h5.2a2 2 0 0 1 2 2.4l-1.2 7a2 2 0 0 1-2 1.6H7"/></svg>';
+
+function say(text, cls) {
+  const d = el("div", "m " + cls); d.append(text);
+  $("#log").append(d); $("#log").scrollTop = 1e9;
+  return d;
+}
+
+// Bot message with thumbs. Thumbs up reinforces, thumbs down blocks and asks for a fix.
+function bot(r) {
+  const d = say(r.a, ""), act = el("div", "act");
+  act.innerHTML = (r.f ? "" : `<button data-v="1" aria-label="Good reply">${THUMB}</button>`)
+                + `<button data-v="-1" class="dn" aria-label="Bad reply">${THUMB}</button>`;
+  act.onclick = e => {
+    const b = e.target.closest("button");
+    if (!b || act.dataset.done) return;
+    act.dataset.done = 1; b.classList.add("sel");
+    hist.length = 0;               // rating a reply means asking again isn't a repeat
+    if (b.dataset.v > 0) { r.p ? r.p.s++ : mem.pairs.push({ t: r.q, a: r.a, s: 1 }) }
+    else { r.p ? r.p.s-- : mem.bad.push(r.q.join(" ") + "|" + r.a); teach(d, r.q) }
+    save();
+  };
+  d.append(act);
+}
+
+// Strongest signal: a correction typed by the user starts with a higher score than a thumbs up.
+function teach(d, q) {
+  const f = el("form", "t");
+  f.innerHTML = '<input type="text" placeholder="Say this instead" maxlength="200"><button>Save</button>';
+  f.onsubmit = e => {
+    e.preventDefault();
+    const a = f.firstChild.value.trim();
+    if (a) { mem.pairs.push({ t: q, a, s: 2 }); save() }
+    f.remove();
+  };
+  d.append(f); f.firstChild.focus();
+}
+
+// Messages are answered one at a time, in order, even when sent quickly.
+let queue = Promise.resolve();
+$("#f").onsubmit = e => {
+  e.preventDefault();
+  const text = $("#i").value.trim(); if (!text) return;
+  $("#i").value = ""; say(text, "u");
+  queue = queue.then(async () => {
+    if (on) noteStyle(text);
+    talk.push({ who: "user", text });
+    const wait = say("...", "w"), t0 = Date.now(), r = await reply(text);
+    await new Promise(ok => setTimeout(ok, Math.max(0, 350 + Math.min(r.a.length * 12, 800) - (Date.now() - t0))));
+    wait.remove(); bot(r); talk.push({ who: "bot", text: r.a });
+    recent.push(r.b ?? r.a); if (recent.length > 4) recent.shift();
+    save();
+  });
+};
+
+// ---- the trained model ---------------------------------------------------------------------------
+// export.py writes the model into a model/ folder next to this page. It downloads in the background into a
+// worker (so typing never lags) and the page works with phrase matching meanwhile. If the folder is missing,
+// or the page is opened straight from disk (browsers block that), the page simply stays on phrase matching.
+function startModel() {
+  if (!window.Worker || location.protocol === "file:") return;
+  let w, n = 0; const wait = {};
+  try { w = new Worker(URL.createObjectURL(new Blob([$("#wk").textContent], { type: "text/javascript" }))) } catch { return }
+  w.onmessage = e => {
+    const m = e.data;
+    if (m.t === "progress") $("#ld").textContent = "loading " + Math.round(m.p * 100) + "%";
+    else if (m.t === "ready") {
+      $("#ld").textContent = "";
+      window.MozoModel = { reply: lines => new Promise(ok => { wait[++n] = ok; w.postMessage({ t: "reply", id: n, lines, opt: { temp: .55, topk: 20 } }) }) };
+    } else if (m.t === "fail") { $("#ld").textContent = ""; w.terminate() }
+    else if (m.t === "reply") { wait[m.id](m.text); delete wait[m.id] }
+  };
+  w.postMessage({ t: "init", base: new URL("model/", location.href).href });
+}
+
+const sync = () => { $("#on").checked = on; document.body.classList.toggle("on", on) };
+$("#on").onchange = e => { on = e.target.checked; sync(); save() };
+$("#q").onclick = () => $("#help").hidden = !$("#help").hidden;
+$("#clear").onclick = () => { mem = { pairs: [], bad: [], lower: 0, greet: {} }; save(); $("#clear").textContent = "Cleared" };
+sync(); startModel();
+if (matchMedia("(pointer:fine)").matches) $("#i").focus();
+</script>
+</body>
+</html>
