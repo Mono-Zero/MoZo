@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#101a1c">
-<meta name="description" content="MoZo, a tiny chat bot that runs entirely in your browser. Nothing is sent anywhere.">
+<meta name="description" content="MoZo, a tiny chat bot that runs entirely in your browser. Nothing is sent anywhere unless you switch on web lookup.">
 <title>MoZo</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23101a1c'/%3E%3Ctext x='16' y='23' font-size='20' font-weight='700' text-anchor='middle' fill='%23e9a23b' font-family='sans-serif'%3EM%3C/text%3E%3C/svg%3E">
 <link rel="stylesheet" href="https://mzfonts.pages.dev/roboto/index.css">
@@ -15,7 +15,8 @@ body{background:var(--bg);color:var(--text);font:16px/1.45 Roboto,system-ui,sans
   display:flex;flex-direction:column;max-width:640px;margin:auto}
 button,input{font:inherit;color:inherit}
 button{background:none;border:0;cursor:pointer}
-header{display:flex;align-items:center;gap:12px;padding:14px 16px;border-bottom:1px solid var(--line);position:relative}
+header{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;padding:14px 16px;border-bottom:1px solid var(--line);position:relative}
+.tg{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap}
 h1{font-size:18px;font-weight:500;flex:1}
 #ld{font-size:12px;font-weight:400;color:var(--dim)}
 .sw{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--dim);cursor:pointer}
@@ -35,6 +36,8 @@ h1{font-size:18px;font-weight:500;flex:1}
 .m.w{color:var(--dim);animation:pulse 1s infinite}
 @keyframes pulse{50%{opacity:.4}}
 @media (prefers-reduced-motion:reduce){.m.w{animation:none}}
+.src{display:block;margin-top:6px;font-size:13px;color:var(--acc);text-decoration:none}
+.src:hover{text-decoration:underline}
 .act{display:flex;gap:10px;margin-top:4px}
 .act button{color:var(--dim);display:flex}
 .act button:hover{color:var(--text)}
@@ -52,13 +55,19 @@ form button{background:var(--acc);color:var(--ink);border-radius:10px;padding:0 
 <body>
 <header>
   <h1><span id="name"></span> <small id="ld"></small></h1>
-  <label class="sw"><input type="checkbox" id="on">Learn from chats</label>
-  <button id="q" aria-label="What does this do">?</button>
+  <div class="tg">
+    <label class="sw"><input type="checkbox" id="on">Learn from chats</label>
+    <label class="sw"><input type="checkbox" id="web">Web lookup</label>
+    <button id="q" aria-label="What do these do">?</button>
+  </div>
   <div id="help" hidden>
     <p><b>Learn from chats</b></p>
     <p><b>Off (default):</b> it talks the way it was built and remembers nothing.</p>
     <p><b>On:</b> it saves replies you thumbs up, fixes you give it after a thumbs down, and picks up how you talk, like lowercase typing and your usual greeting. All of it stays on this device. Nothing is ever sent anywhere.</p>
     <button id="clear">Clear what it learned</button>
+    <p style="margin-top:14px"><b>Web lookup</b></p>
+    <p><b>Off (default):</b> this page never contacts anything.</p>
+    <p><b>On:</b> if you send a message with a link and a word like "look up" or "read", only that link goes to this site's fetch function. As MoZoBot it reads that one page as text, obeying the site's robots.txt, and sends the text back. Your browser then picks the sentences that match your words. It doesn't follow links, log in or get past blocks, and nothing is saved or learned from the page. <a class="src" style="display:inline" href="bot.html">About MoZoBot</a></p>
   </div>
 </header>
 <div id="log" role="log" aria-live="polite"></div>
@@ -75,11 +84,11 @@ const B = /*BRAIN*/null;
 
 // Everything lives in this browser. localStorage holds the learned memory.
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch { return d } };
-let on = load("mono.on", false);
+let on = load("mono.on", false), web = load("mono.web", false);
 let mem = { pairs: [], bad: [], lower: 0, greet: {}, ...load("mono.mem", {}) };
 const save = () => {
   mem.pairs = mem.pairs.slice(-300); mem.bad = mem.bad.slice(-200);   // keep storage small
-  try { localStorage.setItem("mono.mem", JSON.stringify(mem)); localStorage.setItem("mono.on", on) } catch {}
+  try { localStorage.setItem("mono.mem", JSON.stringify(mem)); localStorage.setItem("mono.on", on); localStorage.setItem("mono.web", web) } catch {}
 };
 const pick = a => a[Math.random() * a.length | 0];
 
@@ -155,6 +164,63 @@ const greetWord = () => {
 // Replies copy the user's casing once they have typed lowercase for a while.
 const style = a => on && mem.lower > .8 ? a.toLowerCase() : a;
 
+// ---- web lookup (off by default) -------------------------------------------------------------
+// Only runs when the message has a link AND a lookup word. The link alone is sent to /api/fetch, which reads
+// that single page as text (see web/api/fetch.js). The sentence picking below happens here, so the words of
+// the question never leave the page, and the page text is shown but never saved or learned from.
+const URLRE = /(?:https?:\/\/|www\.)[^\s<>"']+|\b(?:[a-z0-9-]+\.)+(?:com|org|net|io|dev|edu|gov|wiki|app|co|me|info|xyz|uk|ca|de|fr|ai)\b(?:\/[^\s<>"']*)?/i;
+const ASKRE = /\b(search|look ?up|find|check|read|fetch|open|visit|summari[sz]e|what(?:'| i)?s on|what does|tell me about|go to)\b/i;
+const NOISE = new Set("a an the of to in on for and or is are was were be it its this that with about what whats who how why when where please me my you your can could would tell show page site link up search look lookup find check read fetch open visit summarize summarise go says say".split(" "));
+const WEBOFF = "Web lookup is off. Flip the switch at the top and I'll read that page. The ? says what gets sent.";
+const WEBFAIL = {
+  robots: "That site asks bots like me to stay out, so I stayed out.",
+  blocked: "Couldn't fetch that one. It wants a login or turns bots away, and I don't argue with that.",
+  rate: "Couldn't fetch that one. Too many requests right now. Try again in a bit.",
+  missing: "Couldn't fetch that one. The page isn't there.",
+  type: "Couldn't fetch that one. It isn't a text page, and text is all I read.",
+  bad: "That doesn't look like a link I can open.",
+  error: "Couldn't fetch that one. It didn't answer in time.",
+  off: "Web lookup needs the site's fetch function, and this copy of the page doesn't have one.",
+};
+const LEAD = ["Here's what the page says.", "Found this on that page.", "This is the closest it gets.", "The page says this."];
+
+// Sentences from the page, best word overlap first. With no match, the start of the page is shown instead.
+function excerpt(text, ask) {
+  const q = words(ask).filter(w => w.length > 2 && !NOISE.has(w)).map(w => w.length > 4 ? w.replace(/(ing|es|s|ed)$/, "") : w);
+  const rx = q.map(w => new RegExp("\\b" + w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  const sent = text.split("\n").flatMap(l => l.match(/[^.!?]+[.!?]+(?:\s|$)|[^.!?]+$/g) || []).map(s => s.trim())
+    .filter(s => s.length >= 40 && s.length <= 400 && s.split(" ").length >= 6);
+  const scored = sent.map((s, i) => ({ s, i, n: rx.filter(r => r.test(s.toLowerCase())).length })).filter(x => x.n > 0)
+    .sort((a, b) => b.n - a.n || a.i - b.i);
+  const top = scored.length ? scored[0].n : 0;            // only sentences as good as the best one, so a stray shared word doesn't add noise
+  scored.splice(0, scored.length, ...scored.filter(x => x.n === top).slice(0, 2).sort((a, b) => a.i - b.i));
+  const hit = scored.length > 0, parts = hit ? scored.map(x => x.s) : sent.slice(0, 2);
+  let out = parts.join(" ");
+  if (out.length > 500) out = out.slice(0, 500).replace(/\s\S*$/, "") + "...";
+  return out ? { out, hit } : null;
+}
+
+async function lookup(text, found) {
+  let url = found.replace(/[.,;:!?)\]}'"]+$/, "");
+  if (!/^https?:\/\//i.test(url)) url = "https://" + url;
+  const fail = why => { const a = WEBFAIL[why] || WEBFAIL.error; return { a, f: 1, web: 1, talk: a } };
+  let d;
+  try {
+    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 10000);
+    const r = await fetch(new URL("api/fetch", location.href), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ u: url }), signal: ctl.signal });
+    clearTimeout(t);
+    if (r.status === 429) return fail("rate");
+    d = await r.json();
+  } catch (e) { return fail(e.name === "AbortError" ? "error" : "off") }
+  if (!d.ok) return fail(d.why);
+  const ex = excerpt(d.text, text.replace(found, " ").replace(ASKRE, " "));
+  if (!ex) return fail("error");
+  let host = "", href = "";
+  try { const u = new URL(d.url); if (/^https?:$/.test(u.protocol)) { host = u.hostname.replace(/^www\./, ""); href = u.href } } catch {}
+  const lead = ex.hit ? pick(LEAD) : "Nothing there matched your words. Here's how it starts.";
+  return { a: lead + ' "' + ex.out + '"', f: 1, web: 1, talk: lead, src: href && { host, url: href } };
+}
+
 // ---- replying ----------------------------------------------------------------------------------
 const FALLBACK = {
   on: ["No idea yet. Thumbs down this and tell me what to say.", "That one's new to me. Thumbs down and teach me a reply.", "Not sure what to do with that. Thumbs down and tell me what to say."],
@@ -189,6 +255,8 @@ const BLANK = ["Nothing came through. Try typing something?", "That one was empt
 async function reply(text) {
   text = text.replace(/[\u200B-\u200F\u2060\u3164\u115F\u1160\uFEFF\u00A0]/g, " ");     // invisible filler characters
   if (!/[\p{L}\p{N}]/u.test(text)) return { a: fresh(BLANK), q: [], f: 1 };
+  const link = ASKRE.test(text) && URLRE.exec(text);     // a lookup request, handled before anything else
+  if (link) return web ? lookup(text, link[0]) : { a: WEBOFF, f: 1, web: 1, talk: WEBOFF };
   const t = words(text.slice(0, 200)).flatMap(mend), key = t.join(" "), set = new Set(t);
   const cur = { key, set, s: 0 };
 
@@ -247,6 +315,8 @@ function say(text, cls) {
 // Bot message with thumbs. Thumbs up reinforces, thumbs down blocks and asks for a fix.
 function bot(r) {
   const d = say(r.a, ""), act = el("div", "act");
+  if (r.src) { const a = el("a", "src"); a.href = r.src.url; a.target = "_blank"; a.rel = "noopener noreferrer nofollow"; a.textContent = "from " + r.src.host; d.append(a) }
+  if (r.web) return;             // page text is never rated, saved or learned from
   act.innerHTML = (r.f ? "" : `<button data-v="1" aria-label="Good reply">${THUMB}</button>`)
                 + `<button data-v="-1" class="dn" aria-label="Bad reply">${THUMB}</button>`;
   act.onclick = e => {
@@ -285,7 +355,7 @@ $("#f").onsubmit = e => {
     talk.push({ who: "user", text });
     const wait = say("...", "w"), t0 = Date.now(), r = await reply(text);
     await new Promise(ok => setTimeout(ok, Math.max(0, 350 + Math.min(r.a.length * 12, 800) - (Date.now() - t0))));
-    wait.remove(); bot(r); talk.push({ who: "bot", text: r.a });
+    wait.remove(); bot(r); talk.push({ who: "bot", text: r.talk ?? r.a });
     recent.push(r.b ?? r.a); if (recent.length > 4) recent.shift();
     save();
   });
@@ -311,8 +381,9 @@ function startModel() {
   w.postMessage({ t: "init", base: new URL("model/", location.href).href });
 }
 
-const sync = () => { $("#on").checked = on; document.body.classList.toggle("on", on) };
+const sync = () => { $("#on").checked = on; $("#web").checked = web; document.body.classList.toggle("on", on) };
 $("#on").onchange = e => { on = e.target.checked; sync(); save() };
+$("#web").onchange = e => { web = e.target.checked; sync(); save() };
 $("#q").onclick = () => $("#help").hidden = !$("#help").hidden;
 $("#clear").onclick = () => { mem = { pairs: [], bad: [], lower: 0, greet: {} }; save(); $("#clear").textContent = "Cleared" };
 sync(); startModel();
