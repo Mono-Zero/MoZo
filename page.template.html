@@ -185,10 +185,13 @@ const WEBFAIL = {
 const LEAD = ["Here's what the page says.", "Found this on that page.", "This is the closest it gets.", "The page says this."];
 
 // What the answer to a kind of question looks like: [question pattern, answer pattern, bonus, words that only
-// describe the question and say nothing about the topic]. A sentence that looks like an answer gets the bonus,
-// but only if it also shares a word with the question, so it can't win on its shape alone.
+// describe the question and say nothing about the topic, can the shape qualify on its own]. A sentence that
+// looks like an answer gets the bonus, but normally only if it also shares a word with the question, so it
+// can't win on its shape alone. The last flag is for patterns specific enough to trust by themselves, like an
+// infobox row "Semimajor axis: 384,399 km" that never mentions the topic word.
 const WANT = [
   [/\b(how (far|distant|close)|distance|far away)\b/i, /\d[\d,.]*\s*(?:km|kilomet\w*|mi|miles?|light[- ]?years?|au|astronomical units?|m|met(?:er|re)s?)\b/i, 3, "far away distance distant close"],
+  [/\b(how (far|distant|close)|distance|far away)\b/i, /\b(?:semi-?major axis|perigee|apogee|aphelion|perihelion|(?:average|mean) (?:distance|orbit\w*)|distance (?:from|to|of)|orbital (?:radius|distance))\b/i, 3, "", true],
   [/\bhow (big|large|wide|tall|high|deep|heavy|long|fast|hot|cold|small|old)\b|\bhow old\b|\bsize\b/i, /\d[\d,.]*/, 1.5, "big large wide tall high deep heavy long fast hot cold small old size"],
   [/\bhow (many|much)\b/i, /\d[\d,.]*|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|dozens?|hundreds?|thousands?|millions?|billions?)\b/i, 2, "many much"],
   [/\b(when|what year|what date)\b/i, /\b(?:1[0-9]{3}|20[0-9]{2})\b/, 3, "when year date"],
@@ -207,12 +210,13 @@ function excerpt(text, ask) {
   const q = words(ask).filter(w => w.length > 2 && !NOISE.has(w) && !skip.has(w)).map(w => w.length > 4 ? w.replace(/(ing|es|s|ed)$/, "") : w);
   const rx = q.map(w => new RegExp("\\b" + w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   const sent = text.split("\n").flatMap(l => l.match(/[^.!?]+[.!?]+(?:\s|$)|[^.!?]+$/g) || []).map(s => s.trim())
-    .filter(s => s.length >= 40 && s.length <= 400 && s.split(" ").length >= 6);
+    .filter(s => s.length >= 30 && s.length <= 600 && s.split(" ").length >= 5);
   const low = sent.map(s => s.toLowerCase());
   const wt = rx.map(r => { const df = low.filter(s => r.test(s)).length; return df ? Math.log(1 + sent.length / df) : 0 });
   const scored = sent.map((s, i) => {
     const n = rx.reduce((t, r, k) => t + (r.test(low[i]) ? wt[k] : 0), 0);
-    return { s, i, n: n > 0 || !rx.length ? n + kind.reduce((t, w) => t + (w[1].test(s) ? w[2] : 0), 0) : 0 };   // no topic words left ("who created it"): the answer's shape alone is enough
+    const on = n > 0 || !rx.length || kind.some(w => w[4] && w[1].test(s));    // no topic words left ("who created it"), or a shape that is trusted alone
+    return { s, i, n: on ? n + kind.reduce((t, w) => t + (w[1].test(s) ? w[2] : 0), 0) : 0 };
   }).filter(x => x.n > 0).sort((a, b) => b.n - a.n || a.i - b.i);
   const top = scored.length ? scored[0].n : 0;           // keep the best sentence, and a second only if it is nearly as good
   scored.splice(0, scored.length, ...scored.filter(x => x.n >= top * .8).slice(0, 2).sort((a, b) => a.i - b.i));
