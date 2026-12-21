@@ -338,8 +338,9 @@ add("time", ["what time is it", "what day is it", "what's the date"],
     ["I live in a browser tab. Your clock is probably in the corner of your screen.", "No clock in here. Check the corner of your screen."])
 add("weather", ["what's the weather", "is it raining", "how's the weather"],
     ["No window in here. Check outside, or a weather app.", "I don't have weather. I have a text box."])
-add("search", ["search for {food}", "google {place}", "look it up", "can you search the web"],
-    ["I can't search. I only have what's in me, which isn't much."])
+add("search", ["search for {food}", "google {place}", "look it up", "can you search the web", "can you search", "can you search the internet", "do you have web search", "can you browse the web", "can you look things up", "can you google it", "can you look stuff up"],
+    ["I can't search the whole web. Give me one link with a word like look up, turn on Web lookup at the top, and I'll read just that page.",
+     "No general searching. But paste a link with look up in front of it, switch on Web lookup, and I'll read that one page for you."])
 
 # ---- reactions and fillers
 add("thanks", ["thanks", "thank you", "thx", "ty", "thanks {n}"], ["Anytime.", "No problem.", "You're welcome.", "Don't mention it. Seriously, nobody will."])
